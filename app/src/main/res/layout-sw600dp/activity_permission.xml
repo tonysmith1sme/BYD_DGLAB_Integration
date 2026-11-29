@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="?attr/colorSurface" android:paddingLeft="24dp" android:paddingRight="24dp" android:paddingTop="8dp" android:paddingBottom="12dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:minHeight="64dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView style="@style/Tablet.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/permission_title" android:id="@+id/permission_title" android:textSize="24sp" />
+        </LinearLayout>
+        <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.TextButton" android:id="@+id/return_button" android:layout_width="wrap_content" android:layout_height="48dp" android:text="@string/back_action" android:layout_marginEnd="12dp" />
+        <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.TonalButton" android:id="@+id/request_permissions_button" android:layout_width="wrap_content" android:layout_height="48dp" android:text="@string/tablet_standard_permissions" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:baselineAligned="false" android:layout_marginTop="12dp">
+        <androidx.core.widget.NestedScrollView android:id="@+id/permission_scroll_view" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.85" android:layout_marginEnd="16dp" android:fillViewport="true" android:clipToPadding="false">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <com.google.android.material.card.MaterialCardView style="@style/Tablet.Card" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="16dp">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
+                        <TextView style="@style/Tablet.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/permission_status_title" />
+                        <TextView android:id="@+id/permission_status_text" style="@style/Tablet.Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:padding="16dp" android:background="@drawable/shape_status_badge_rounded" android:text="@string/permission_status_checking" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+                <com.google.android.material.card.MaterialCardView style="@style/Tablet.Card" android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
+                        <LinearLayout android:id="@+id/permission_items_container" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="12dp" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+        <androidx.core.widget.NestedScrollView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.15" android:fillViewport="true" android:clipToPadding="false">
+            <LinearLayout android:id="@+id/byd_reader_container" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        </androidx.core.widget.NestedScrollView>
+    </LinearLayout>
+</LinearLayout>

@@ -20,6 +20,9 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
 import com.google.android.material.color.DynamicColors;
@@ -32,7 +35,6 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
-import java.util.Map;
 
 /**
  * 主活动类
@@ -103,6 +105,8 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
     private int lastWaveformIntensity = Integer.MIN_VALUE;
     private String lastWaveformA = null;
     private String lastWaveformB = null;
+    private View tabletWaveformPanel;
+    private AlertDialog logDialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -115,6 +119,27 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
 
         // 初始化UI组件
         initializeUI();
+        adaptTabletColumns();
+        View showLogButton = findViewById(R.id.showLogButton);
+        if (showLogButton != null) showLogButton.setOnClickListener(v -> {
+            TextView snapshot = new TextView(this);
+            snapshot.setText(logTextView.getText());
+            snapshot.setTextSize(13);
+            snapshot.setTypeface(android.graphics.Typeface.MONOSPACE);
+            snapshot.setTextIsSelectable(true);
+            int padding = (int) (16 * getResources().getDisplayMetrics().density);
+            snapshot.setPadding(padding, padding, padding, padding);
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(snapshot);
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.log_title).setView(scroll)
+                    .setPositiveButton(R.string.tablet_close_log, null).create();
+            logDialog = dialog;
+            dialog.setOnDismissListener(ignored -> logDialog = null);
+            dialog.show();
+            resizeLogDialog();
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        });
 
         // 初始化服务
         initializeServices();
@@ -123,6 +148,41 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
         showDisclaimerIfNeeded();
 
         Log.d(TAG, "MainActivity created");
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Reflow the existing views: listeners, socket ownership, edits and logs stay intact.
+        adaptTabletColumns();
+        resizeLogDialog();
+    }
+
+    private void adaptTabletColumns() {
+        View monitorScroll = findViewById(R.id.tabletMonitorScroll);
+        View waveformScroll = findViewById(R.id.tabletWaveformScroll);
+        if (!(monitorScroll instanceof ViewGroup) || !(waveformScroll instanceof ViewGroup)) return;
+        ViewGroup monitorContent = (ViewGroup) ((ViewGroup) monitorScroll).getChildAt(0);
+        ViewGroup waveformContent = (ViewGroup) ((ViewGroup) waveformScroll).getChildAt(0);
+        if (tabletWaveformPanel == null) tabletWaveformPanel = waveformContent.getChildAt(0);
+        boolean narrow = getResources().getConfiguration().screenWidthDp < 1000;
+        ViewGroup destination = narrow ? monitorContent : waveformContent;
+        if (tabletWaveformPanel.getParent() != destination) {
+            ((ViewGroup) tabletWaveformPanel.getParent()).removeView(tabletWaveformPanel);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.topMargin = narrow ? Math.round(16 * getResources().getDisplayMetrics().density) : 0;
+            destination.addView(tabletWaveformPanel, params);
+        }
+        waveformScroll.setVisibility(narrow ? View.GONE : View.VISIBLE);
+    }
+
+    private void resizeLogDialog() {
+        if (logDialog != null && logDialog.isShowing() && logDialog.getWindow() != null) {
+            logDialog.getWindow().setLayout(
+                    (int) (getResources().getDisplayMetrics().widthPixels * 0.85f),
+                    (int) (getResources().getDisplayMetrics().heightPixels * 0.75f));
+        }
     }
 
     /**
@@ -145,7 +205,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
                         addLogEntry("已同意免责声明");
                         dialog.dismiss();
                         // 同意后再检查并请求BYD权限
-                        checkAndRequestBydPermissions();
+                        requestPermissions();
                     })
                     .setNegativeButton("取消", (dialog, which) -> {
                         addLogEntry("拒绝免责声明，退出应用");
@@ -160,7 +220,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
                     .show();
         } else {
             // 已经同意过免责声明，直接检查并请求权限
-            checkAndRequestBydPermissions();
+            requestPermissions();
         }
     }
 
@@ -297,11 +357,11 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
                 getString(R.string.waveform_option_b),
                 getString(R.string.waveform_option_c)
         };
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.spinner_waveform_item, items);
+        adapter.setDropDownViewResource(R.layout.spinner_waveform_dropdown);
         waveformSpinnerA.setAdapter(adapter);
-        waveformSpinnerB.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items));
-        ((ArrayAdapter<?>) waveformSpinnerB.getAdapter()).setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        waveformSpinnerB.setAdapter(new ArrayAdapter<>(this, R.layout.spinner_waveform_item, items));
+        ((ArrayAdapter<?>) waveformSpinnerB.getAdapter()).setDropDownViewResource(R.layout.spinner_waveform_dropdown);
 
         bindWaveformSpinner(waveformSpinnerA, KEY_WAVEFORM_PRESET_A, items, getString(R.string.waveform_selector_channel_a));
         bindWaveformSpinner(waveformSpinnerB, KEY_WAVEFORM_PRESET_B, items, getString(R.string.waveform_selector_channel_b));
@@ -426,19 +486,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
      * @param mode 当前数据源模式
      */
     private void updateDataSourceStatus(int mode) {
-        String statusText = "当前数据源：";
-        switch (mode) {
-            case Constants.DATA_SOURCE_GPS_ONLY:
-                statusText += "GPS";
-                break;
-            case Constants.DATA_SOURCE_BYD_AUTO:
-                statusText += "BYD (GPS备用)";
-                break;
-            case Constants.DATA_SOURCE_BYD_ONLY:
-                statusText += "BYD车机";
-                break;
-        }
-        dataSourceStatusTextView.setText(statusText);
+        dataSourceStatusTextView.setText(speedDataService.getStatusText());
     }
 
     /**
@@ -536,9 +584,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
 
         // 重新初始化WebSocket服务
         try {
-            if (webSocketService.isConnected()) {
-                webSocketService.disconnect();
-            }
+            webSocketService.disconnect();
             webSocketService = new WebSocketService(this, url);
             Toast.makeText(this, "局域网服务地址已更新", Toast.LENGTH_SHORT).show();
             addLogEntry("局域网服务地址已保存并更新: " + url);
@@ -626,9 +672,10 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
             URI uri = new URI(url);
             String scheme = uri.getScheme();
             String host = uri.getHost();
-            return ("ws".equalsIgnoreCase(scheme) || "wss".equalsIgnoreCase(scheme))
+            return "ws".equals(scheme)
                     && !TextUtils.isEmpty(host)
-                    && uri.getPath().isEmpty();
+                    && uri.getPort() >= 1 && uri.getPort() <= 65535
+                    && uri.getUserInfo() == null && uri.getRawQuery() == null && uri.getFragment() == null;
         } catch (URISyntaxException e) {
             return false;
         }
@@ -681,7 +728,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
     }
 
     private void onTestWaveformClicked(View view) {
-        if (!webSocketService.isConnected()) {
+        if (!webSocketService.isOutputReady()) {
             Toast.makeText(this, "请先启动服务并完成配对", Toast.LENGTH_SHORT).show();
             addLogEntry("测试波形失败：DG-LAB APP 尚未连接");
             return;
@@ -742,7 +789,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
             frequencyTextView.setText(String.valueOf(reportedFrequency));
 
             // 发送控制命令（如果已连接）
-            if (webSocketService.isConnected()) {
+            if (webSocketService.isOutputReady()) {
                 webSocketService.sendStrengthCommand(reportedIntensity, reportedIntensity);
                 String waveformA = getSelectedWaveformData(waveformSpinnerA);
                 String waveformB = getSelectedWaveformData(waveformSpinnerB);
@@ -765,7 +812,41 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
 
     @Override
     public void onSpeedError(String message) {
-        runOnUiThread(() -> addLogEntry("GPS 提示: " + message));
+        runOnUiThread(() -> addLogEntry("车速提示: " + message));
+    }
+
+    @Override
+    public void onSpeedStatusChanged(String message) {
+        runOnUiThread(() -> {
+            updateDataSourceStatus(speedDataService.getDataSourceMode());
+            addLogEntry("BYD 取速: " + message);
+        });
+    }
+
+    @Override
+    public void onSpeedUnavailable(String message) {
+        runOnUiThread(() -> {
+            speedTextView.setText("—");
+            intensityTextView.setText("0");
+            frequencyTextView.setText("—");
+            converter.resetSmoothing();
+            lastWaveformIntensity = Integer.MIN_VALUE;
+            if (webSocketService != null) webSocketService.stopOutput();
+            updateDataSourceStatus(speedDataService.getDataSourceMode());
+            addLogEntry("车速不可用: " + message);
+        });
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (speedDataService != null) speedDataService.resume();
+    }
+
+    @Override
+    protected void onStop() {
+        if (speedDataService != null) speedDataService.pause();
+        super.onStop();
     }
 
 
@@ -801,50 +882,24 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
                 }
             } else if ("qrCode".equals(responseType)) {
                 renderQrCode(responseData);
-            } else if (Constants.MSG_TYPE_BIND.equals(responseType)) {
-                handleBindResponse(responseData);
-            } else if (Constants.MSG_TYPE_MESSAGE.equals(responseType)) {
-                handleForwardedAppMessage(responseData);
+            } else if ("peer".equals(responseType)) {
+                if ("attached".equals(responseData)) {
+                    qrHintTextView.setText(getString(R.string.qr_hint_connected));
+                    addLogEntry("V4 APP 已接入，等待设备信息");
+                } else {
+                    renderQrCode(webSocketService.getQrCodeContent());
+                    addLogEntry("V4 APP 已断开，服务继续等待扫码");
+                }
+            } else if ("outputReset".equals(responseType)) {
+                lastWaveformIntensity = Integer.MIN_VALUE;
+                lastWaveformA = null;
+                lastWaveformB = null;
             } else if ("diagnostic".equals(responseType)) {
-                addLogEntry("诊断: " + responseData);
-            } else if (Constants.MSG_TYPE_BREAK.equals(responseType)) {
-                updateStatus(getString(R.string.status_service_stopped));
-                disconnectButton.setEnabled(false);
-                qrHintTextView.setText(getString(R.string.qr_hint_idle));
-                addLogEntry("DG-LAB APP 已断开连接");
+                addLogEntry(responseData);
             } else {
                 addLogEntry("收到响应: " + responseType);
             }
         });
-    }
-
-    private void handleBindResponse(String responseData) {
-        Map<String, Object> parsed = new SocketProtocolHelper().parseJsonResponse(responseData);
-        if (parsed == null) {
-            addLogEntry("绑定响应解析失败");
-            return;
-        }
-
-        Object message = parsed.get("message");
-        if (Constants.RESULT_SUCCESS.equals(message)) {
-            qrHintTextView.setText(getString(R.string.qr_hint_connected));
-            addLogEntry("DG-LAB APP 扫码配对成功");
-        } else {
-            addLogEntry("绑定失败: " + message);
-        }
-    }
-
-    private void handleForwardedAppMessage(String responseData) {
-        Map<String, Object> parsed = new SocketProtocolHelper().parseJsonResponse(responseData);
-        if (parsed == null) {
-            addLogEntry("APP 消息解析失败");
-            return;
-        }
-
-        Object message = parsed.get("message");
-        if (message != null) {
-            addLogEntry("收到 APP 消息: " + message);
-        }
     }
 
     private void renderQrCode(String qrContent) {
@@ -876,7 +931,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
             if (qrContent == null || !qrContent.startsWith(Constants.QR_CODE_PREFIX)) {
                 return "";
             }
-            String wsPart = qrContent.substring(Constants.QR_CODE_PREFIX.length());
+            String wsPart = new SocketProtocolHelper().endpointFromQr(qrContent);
             URI uri = new URI(wsPart);
             return uri.getHost() + ":" + uri.getPort();
         } catch (Exception e) {
@@ -933,10 +988,16 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
         String logEntry = timestamp + message + "\n";
 
         String currentLog = logTextView.getText().toString();
-        logTextView.setText(currentLog + logEntry);
+        String combined = currentLog + logEntry;
+        if (combined.length() > 32000) {
+            int start = combined.indexOf('\n', combined.length() - 32000);
+            combined = combined.substring(start >= 0 ? start + 1 : combined.length() - 32000);
+        }
+        logTextView.setText(combined);
 
         // 自动滚动到底部
-        logScrollView.post(() -> logScrollView.fullScroll(View.FOCUS_DOWN));
+        if (logScrollView.getVisibility() == View.VISIBLE)
+            logScrollView.post(() -> logScrollView.fullScroll(View.FOCUS_DOWN));
     }
 
     /**
@@ -948,7 +1009,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
 
         if (requestCode == BYD_PERMISSION_REQUEST_CODE) {
             // 处理BYD车机权限结果
-            boolean allGranted = true;
+            boolean allGranted = grantResults.length > 0;
             for (int result : grantResults) {
                 if (result != PackageManager.PERMISSION_GRANTED) {
                     allGranted = false;
@@ -967,7 +1028,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
             }
         } else if (requestCode == PERMISSION_REQUEST_CODE) {
             // 处理普通权限结果
-            boolean allGranted = true;
+            boolean allGranted = grantResults.length > 0;
             for (int result : grantResults) {
                 if (result != PackageManager.PERMISSION_GRANTED) {
                     allGranted = false;
@@ -979,6 +1040,10 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
                 addLogEntry("所有权限已授予");
             } else {
                 addLogEntry("部分权限被拒绝，可能影响功能");
+            }
+            if (speedDataService != null && ContextCompat.checkSelfPermission(this,
+                    Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                speedDataService.initializeGPS();
             }
         }
     }
@@ -1005,6 +1070,7 @@ public class MainActivity extends AppCompatActivity implements SpeedChangeListen
      */
     @Override
     protected void onDestroy() {
+        if (logDialog != null) logDialog.dismiss();
         super.onDestroy();
 
         // 停止服务

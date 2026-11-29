@@ -11,4 +11,8 @@ public interface SpeedChangeListener {
     void onSpeedChanged(float speedKmH);
     
     void onSpeedError(String message);
+
+    default void onSpeedStatusChanged(String message) { }
+
+    default void onSpeedUnavailable(String message) { onSpeedError(message); }
 }

@@ -8,399 +8,176 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import android.os.SystemClock;
 import androidx.core.app.ActivityCompat;
+import com.byd.dglab.integration.bydspeed.BydSpeedReader;
+import java.util.Locale;
 
-/**
- * 车速数据服务
- * 负责从BYD SDK或GPS获取车速数据并进行处理
- * 
- * BYD SDK集成说明：
- * 如需使用BYD-AUTO-API，请取消下列代码的注释并导入BYD SDK
- * import android.hardware.bydauto.speed.BYDAutoSpeedDevice;
- * import android.hardware.bydauto.speed.AbsBYDAutoSpeedListener;
- */
+/** Coordinates GPS and the authorized local ADB reader migrated from byd-speed. */
 public class SpeedDataService implements LocationListener {
-
-    private static final String TAG = Constants.LOG_TAG + "_SpeedService";
-
     private final Context context;
     private final SpeedChangeListener listener;
-    private final Handler handler;
-    private final SharedPreferences sharedPreferences;
-
-    // GPS相关
+    private final SharedPreferences preferences;
+    private final BydSpeedReader bydReader;
     private LocationManager locationManager;
-    private boolean isGpsEnabled = false;
-    private boolean hasGpsFailureNotified = false;
-
-    // BYD SDK相关
-    // 取消下列注释以启用BYD SDK集成：
-    // private BYDAutoSpeedDevice bydSpeedDevice;
-    private boolean isBydApiAvailable = false;
-
-    // 数据源模式
-    private int currentDataSourceMode = Constants.DATA_SOURCE_GPS_ONLY;
-    private int gpsSpeedForBydFallback = 0; // GPS速度用于BYD不可用时的降级
-
-    // 当前车速
-    private double currentSpeedKmh = 0.0;
-    private long lastUpdateTime = 0;
-    private boolean speedFromBYD = false; // 标记当前速度来源
+    private boolean running, isGpsEnabled, isBydApiAvailable, speedFromBYD;
+    private int currentDataSourceMode;
+    private double currentSpeedKmh;
+    private long lastUpdateTime, lastGpsTime;
+    private double lastGpsSpeed;
+    private String bydStatus = "未连接";
 
     public SpeedDataService(Context context, SpeedChangeListener listener) {
-        this.context = context;
+        this.context = context.getApplicationContext();
         this.listener = listener;
-        this.handler = new Handler(Looper.getMainLooper());
-        this.sharedPreferences = context.getSharedPreferences(
-                context.getPackageName() + ".preferences",
-                Context.MODE_PRIVATE);
-
-        // 从SharedPreferences读取保存的数据源模式
-        this.currentDataSourceMode = sharedPreferences.getInt(
-                Constants.PREF_DATA_SOURCE_MODE,
-                Constants.DEFAULT_DATA_SOURCE_MODE);
-
-        Log.d(TAG, "SpeedDataService initialized with mode: " + getModeDisplayName(currentDataSourceMode));
-        initializeServices();
+        preferences = context.getSharedPreferences(context.getPackageName() + ".preferences", Context.MODE_PRIVATE);
+        currentDataSourceMode = preferences.getInt(Constants.PREF_DATA_SOURCE_MODE, Constants.DEFAULT_DATA_SOURCE_MODE);
+        if (currentDataSourceMode < Constants.DATA_SOURCE_GPS_ONLY || currentDataSourceMode > Constants.DATA_SOURCE_BYD_ONLY)
+            currentDataSourceMode = Constants.DEFAULT_DATA_SOURCE_MODE;
+        bydReader = new BydSpeedReader(context, new BydSpeedReader.Listener() {
+            @Override public void onSpeed(double kmh) {
+                if (!running || currentDataSourceMode == Constants.DATA_SOURCE_GPS_ONLY) return;
+                boolean recovered = !isBydApiAvailable;
+                isBydApiAvailable = true;
+                bydStatus = "正在读取";
+                handleSpeedUpdate(kmh, true);
+                if (recovered) notifyStatus("BYD 本机 ADB 已取得车速");
+            }
+            @Override public void onStatus(String message) {
+                if (!running) return;
+                bydStatus = message;
+                notifyStatus(message);
+            }
+            @Override public void onUnavailable(String message) {
+                if (!running) return;
+                isBydApiAvailable = false;
+                bydStatus = message;
+                if (currentDataSourceMode == Constants.DATA_SOURCE_BYD_AUTO && lastGpsTime != 0
+                        && SystemClock.elapsedRealtime() - lastGpsTime <= BydSpeedReader.STALE_MS) {
+                    handleSpeedUpdate(lastGpsSpeed, false);
+                } else {
+                    invalidateSpeed(message);
+                }
+                notifyStatus(message);
+            }
+        });
     }
 
-    /**
-     * 初始化服务
-     */
-    private void initializeServices() {
-        try {
-            // 初始化GPS
-            initializeGPS();
+    public void resume() {
+        if (running) return;
+        running = true;
+        isBydApiAvailable = false;
+        if (currentDataSourceMode != Constants.DATA_SOURCE_BYD_ONLY) initializeGPS();
+        if (currentDataSourceMode != Constants.DATA_SOURCE_GPS_ONLY) bydReader.start();
+    }
 
-            // 初始化BYD SDK（如果可用）
-            initializeBYDAutoAPI();
-
-            Log.d(TAG, "Speed data services initialized. DataSource mode: " + currentDataSourceMode);
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error initializing speed data services", e);
+    public void pause() {
+        if (!running) return;
+        running = false;
+        bydReader.stop();
+        isBydApiAvailable = false;
+        bydStatus = "已停止";
+        if (locationManager != null) {
+            try { locationManager.removeUpdates(this); } catch (SecurityException ignored) { }
         }
+        isGpsEnabled = false;
+        lastGpsTime = 0;
+        invalidateSpeed("车速读取已停止");
     }
 
-    /**
-     * 初始化GPS定位服务
-     */
-    private void initializeGPS() {
+    public void initializeGPS() {
+        if (!running || currentDataSourceMode == Constants.DATA_SOURCE_BYD_ONLY) return;
         try {
             locationManager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
-
-            if (locationManager != null) {
-                // 检查GPS权限
-                if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-                        == PackageManager.PERMISSION_GRANTED) {
-
-                    // 检查GPS是否可用
-                    isGpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
-
-                    if (isGpsEnabled) {
-                        // 注册GPS监听器
-                        locationManager.requestLocationUpdates(
-                                LocationManager.GPS_PROVIDER,
-                                Constants.UPDATE_INTERVAL_MS,
-                                1, // 最小距离变化（米）
-                                this
-                        );
-
-                        Log.d(TAG, "GPS location updates requested");
-                    } else {
-                        Log.w(TAG, "GPS provider not enabled");
-                        notifyGpsFailure("GPS 未开启，请在系统设置中启用定位服务");
-                    }
-                } else {
-                    Log.w(TAG, "GPS permission not granted");
-                    notifyGpsFailure("GPS 权限未授予，无法获取定位速度");
-                }
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error initializing GPS", e);
-            notifyGpsFailure("GPS 初始化失败: " + e.getMessage());
-        }
-    }
-
-    /**
-     * 初始化BYD自动驾驶API
-     * 
-     * 重要：获取BYD车速数据需要先获得BYDAUTO_SPEED_COMMON动态权限
-     * 
-     * 完整BYD API集成示例（需要导入BYD SDK）：
-     * <pre>
-     * private BYDAutoSpeedDevice bydSpeedDevice;
-     * private AbsBYDAutoSpeedListener bydSpeedListener;
-     * 
-     * private void initializeBYDAutoAPI() {
-     *     try {
-     *         // 检查是否有车速权限
-     *         if (ActivityCompat.checkSelfPermission(context, 
-     *                 BydManifest.permission.BYDAUTO_SPEED_COMMON) != PackageManager.PERMISSION_GRANTED) {
-     *             Log.w(TAG, "BYDAUTO_SPEED_COMMON permission not granted");
-     *             isBydApiAvailable = false;
-     *             return;
-     *         }
-     *         
-     *         bydSpeedDevice = BYDAutoSpeedDevice.getInstance(context);
-     *         if (bydSpeedDevice != null) {
-     *             bydSpeedListener = new AbsBYDAutoSpeedListener() {
-     *                 @Override
-     *                 public void onSpeedChanged(double speedKmh) {
-     *                     handleSpeedUpdate(speedKmh, true);
-     *                 }
-     *             };
-     *             bydSpeedDevice.registerListener(bydSpeedListener);
-     *             isBydApiAvailable = true;
-     *             Log.d(TAG, "BYD Auto API initialized successfully");
-     *         }
-     *     } catch (Exception e) {
-     *         isBydApiAvailable = false;
-     *         Log.e(TAG, "Error initializing BYD Auto API", e);
-     *     }
-     * }
-     * </pre>
-     */
-    private void initializeBYDAutoAPI() {
-        try {
-            isBydApiAvailable = false;
-            if (isBydApiAvailable) {
-                Log.d(TAG, "BYD Auto API initialized successfully");
-            } else {
-                Log.w(TAG, "BYD Auto API not available or disabled");
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error initializing BYD Auto API", e);
-            isBydApiAvailable = false;
-        }
-    }
-
-    /**
-     * 处理车速更新 - 根据数据源模式决定是否更新
-     * @param speedKmh 车速（km/h）
-     * @param isFromBYD 速度是否来自BYD系统
-     */
-    private void handleSpeedUpdate(double speedKmh, boolean isFromBYD) {
-        try {
-            if (speedKmh < 0) {
-                Log.w(TAG, "Invalid speed value: " + speedKmh);
+            if (locationManager == null) { listener.onSpeedError("GPS 服务不可用"); return; }
+            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+                    != PackageManager.PERMISSION_GRANTED) {
+                listener.onSpeedError("GPS 权限未授予，无法获取定位速度");
                 return;
             }
-
-            boolean shouldUpdate = false;
-            String dataSourceName = "";
-
-            switch (currentDataSourceMode) {
-                case Constants.DATA_SOURCE_GPS_ONLY:
-                    shouldUpdate = !isFromBYD;
-                    dataSourceName = "GPS";
-                    if (!isFromBYD) {
-                        gpsSpeedForBydFallback = (int) speedKmh;
-                    }
-                    break;
-
-                case Constants.DATA_SOURCE_BYD_AUTO:
-                    if (isFromBYD) {
-                        shouldUpdate = true;
-                        dataSourceName = "BYD";
-                    } else if (!isBydApiAvailable) {
-                        shouldUpdate = true;
-                        dataSourceName = "GPS (BYD unavailable)";
-                        gpsSpeedForBydFallback = (int) speedKmh;
-                    }
-                    break;
-
-                case Constants.DATA_SOURCE_BYD_ONLY:
-                    shouldUpdate = isFromBYD;
-                    dataSourceName = "BYD";
-                    if (!isFromBYD) {
-                        gpsSpeedForBydFallback = (int) speedKmh;
-                    }
-                    break;
-            }
-
-            if (shouldUpdate) {
-                speedKmh = Math.min(speedKmh, Constants.SPEED_MAX);
-                currentSpeedKmh = speedKmh;
-                speedFromBYD = isFromBYD;
-                lastUpdateTime = System.currentTimeMillis();
-
-                Log.d(TAG, String.format("Speed updated: %.1f km/h (source: %s)", speedKmh, dataSourceName));
-
-                if (listener != null) {
-                    final float finalSpeed = (float) speedKmh;
-                    handler.post(() -> listener.onSpeedChanged(finalSpeed));
-                }
-            }
-
+            locationManager.removeUpdates(this);
+            isGpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            // Register even while the provider is disabled so enabling GPS later can recover.
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER,
+                    Constants.UPDATE_INTERVAL_MS, 1, this);
+            if (!isGpsEnabled) listener.onSpeedError("GPS 未开启，请在系统设置中启用定位服务");
         } catch (Exception e) {
-            Log.e(TAG, "Error handling speed update", e);
+            listener.onSpeedError("GPS 初始化失败：" + e.getMessage());
         }
     }
 
-    /**
-     * GPS位置变化回调
-     */
-    @Override
-    public void onLocationChanged(Location location) {
-        try {
-            if (location.hasSpeed()) {
-                float speedMs = location.getSpeed();
-                double speedKmh = speedMs * 3.6;
-                handleSpeedUpdate(speedKmh, false);
-            } else {
-                notifyGpsFailure("当前位置未返回速度，正在等待 GPS 速度数据");
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error processing GPS location change", e);
-            notifyGpsFailure("GPS 定位数据处理失败: " + e.getMessage());
-        }
+    private void handleSpeedUpdate(double speedKmh, boolean fromByd) {
+        if (!running || !Double.isFinite(speedKmh) || speedKmh < 0 || speedKmh > 350) return;
+        if (fromByd && currentDataSourceMode == Constants.DATA_SOURCE_GPS_ONLY) return;
+        if (!fromByd && (currentDataSourceMode == Constants.DATA_SOURCE_BYD_ONLY
+                || (currentDataSourceMode == Constants.DATA_SOURCE_BYD_AUTO && isBydApiAvailable))) return;
+        currentSpeedKmh = Math.min(speedKmh, Constants.SPEED_MAX);
+        speedFromBYD = fromByd;
+        lastUpdateTime = SystemClock.elapsedRealtime();
+        listener.onSpeedChanged((float) currentSpeedKmh);
     }
 
-    @Override
-    public void onStatusChanged(String provider, int status, Bundle extras) {
-        Log.d(TAG, "GPS status changed: " + provider + " -> " + status);
+    private void invalidateSpeed(String reason) {
+        currentSpeedKmh = 0;
+        lastUpdateTime = 0;
+        speedFromBYD = false;
+        listener.onSpeedUnavailable(reason);
     }
 
-    @Override
-    public void onProviderEnabled(String provider) {
-        Log.d(TAG, "GPS provider enabled: " + provider);
-        isGpsEnabled = true;
+    private void notifyStatus(String message) {
+        listener.onSpeedStatusChanged(message);
     }
 
-    @Override
-    public void onProviderDisabled(String provider) {
-        Log.d(TAG, "GPS provider disabled: " + provider);
+    @Override public void onLocationChanged(Location location) {
+        if (!running) return;
+        if (!location.hasSpeed()) { listener.onSpeedError("等待 GPS 速度数据"); return; }
+        double kmh = location.getSpeed() * 3.6;
+        if (!Double.isFinite(kmh) || kmh < 0 || kmh > 350) return;
+        lastGpsSpeed = kmh;
+        lastGpsTime = SystemClock.elapsedRealtime();
+        handleSpeedUpdate(kmh, false);
+    }
+    @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
+    @Override public void onProviderEnabled(String provider) { isGpsEnabled = true; }
+    @Override public void onProviderDisabled(String provider) {
         isGpsEnabled = false;
+        lastGpsTime = 0;
+        if (!isBydApiAvailable) invalidateSpeed("GPS 已关闭");
     }
 
-    /**
-     * 设置数据源模式
-     * @param mode 数据源模式（GPS_ONLY, BYD_AUTO, BYD_ONLY）
-     */
     public void setDataSourceMode(int mode) {
-        if (mode != currentDataSourceMode) {
-            currentDataSourceMode = mode;
-            sharedPreferences.edit()
-                    .putInt(Constants.PREF_DATA_SOURCE_MODE, mode)
-                    .apply();
-            Log.d(TAG, "Data source mode changed to: " + getModeDisplayName(mode));
-        }
+        if (mode < Constants.DATA_SOURCE_GPS_ONLY || mode > Constants.DATA_SOURCE_BYD_ONLY)
+            throw new IllegalArgumentException("未知数据源模式");
+        if (mode == currentDataSourceMode) return;
+        boolean restart = running;
+        pause();
+        currentDataSourceMode = mode;
+        preferences.edit().putInt(Constants.PREF_DATA_SOURCE_MODE, mode).apply();
+        if (restart) resume();
     }
 
-    /**
-     * 获取当前数据源模式
-     * @return 当前数据源模式
-     */
-    public int getDataSourceMode() {
-        return currentDataSourceMode;
-    }
-
-    /**
-     * 获取数据源模式的显示名称
-     * @param mode 数据源模式
-     * @return 显示名称
-     */
+    public int getDataSourceMode() { return currentDataSourceMode; }
     public static String getModeDisplayName(int mode) {
         switch (mode) {
-            case Constants.DATA_SOURCE_GPS_ONLY:
-                return "GPS Only";
-            case Constants.DATA_SOURCE_BYD_AUTO:
-                return "BYD (Auto fallback to GPS)";
-            case Constants.DATA_SOURCE_BYD_ONLY:
-                return "BYD Only";
-            default:
-                return "Unknown";
+            case Constants.DATA_SOURCE_GPS_ONLY: return "仅 GPS";
+            case Constants.DATA_SOURCE_BYD_AUTO: return "BYD 本机 ADB（GPS 备用）";
+            case Constants.DATA_SOURCE_BYD_ONLY: return "仅 BYD 本机 ADB";
+            default: return "未知";
         }
     }
-
-    /**
-     * 获取当前车速
-     * @return 当前车速（km/h）
-     */
-    public double getCurrentSpeed() {
-        return currentSpeedKmh;
+    public String getStatusText() {
+        if (currentDataSourceMode == Constants.DATA_SOURCE_GPS_ONLY) return "当前数据源：GPS";
+        return String.format(Locale.getDefault(), "%s：%s%s", getModeDisplayName(currentDataSourceMode),
+                bydStatus, currentDataSourceMode == Constants.DATA_SOURCE_BYD_AUTO && !isBydApiAvailable
+                        ? "；当前使用 GPS 备用" : "");
     }
-
-    /**
-     * 获取当前速度的来源
-     * @return true表示来自BYD，false表示来自GPS
-     */
-    public boolean isSpeedFromBYD() {
-        return speedFromBYD;
-    }
-
-    /**
-     * 检查数据是否新鲜
-     * @param maxAgeMs 最大年龄（毫秒）
-     * @return 是否新鲜
-     */
+    public double getCurrentSpeed() { return currentSpeedKmh; }
+    public boolean isSpeedFromBYD() { return speedFromBYD; }
     public boolean isDataFresh(long maxAgeMs) {
-        return (System.currentTimeMillis() - lastUpdateTime) < maxAgeMs;
+        return lastUpdateTime != 0 && SystemClock.elapsedRealtime() - lastUpdateTime < maxAgeMs;
     }
-
-    /**
-     * 手动设置车速（用于测试）
-     * @param speedKmh 车速（km/h）
-     */
-    public void setManualSpeed(double speedKmh) {
-        Log.d(TAG, "Manual speed set: " + speedKmh + " km/h");
-        handleSpeedUpdate(speedKmh, false);
-    }
-
-    /**
-     * 停止服务
-     */
-    public void stop() {
-        try {
-            if (locationManager != null && ActivityCompat.checkSelfPermission(context,
-                    Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                locationManager.removeUpdates(this);
-            }
-
-            if (isBydApiAvailable) {
-                // if (bydSpeedDevice != null && bydSpeedListener != null) {
-                //     bydSpeedDevice.unregisterBYDAutoSpeedListener(bydSpeedListener);
-                // }
-                Log.d(TAG, "BYD Auto API stopped");
-            }
-
-            Log.d(TAG, "Speed data service stopped");
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error stopping speed data service", e);
-        }
-    }
-
-    /**
-     * 检查BYD API是否可用
-     * @return 是否可用
-     */
-    public boolean isBydApiAvailable() {
-        return isBydApiAvailable;
-    }
-
-    /**
-     * 检查GPS是否启用
-     * @return 是否启用
-     */
-    public boolean isGpsEnabled() {
-        return isGpsEnabled;
-    }
-
-    private void notifyGpsFailure(String message) {
-        if (hasGpsFailureNotified) {
-            return;
-        }
-        hasGpsFailureNotified = true;
-        Log.w(TAG, message);
-        if (listener != null) {
-            handler.post(() -> listener.onSpeedError(message));
-        }
-    }
+    public void setManualSpeed(double kmh) { handleSpeedUpdate(kmh, false); }
+    public void stop() { pause(); bydReader.close(); }
+    public boolean isBydApiAvailable() { return isBydApiAvailable; }
+    public boolean isGpsEnabled() { return isGpsEnabled; }
 }
