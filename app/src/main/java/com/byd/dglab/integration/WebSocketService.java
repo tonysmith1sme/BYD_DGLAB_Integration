@@ -2,552 +2,174 @@ package com.byd.dglab.integration;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
-import org.java_websocket.WebSocket;
-import org.java_websocket.handshake.ClientHandshake;
-import org.java_websocket.server.WebSocketServer;
+import com.byd.dglab.integration.v4.V4Controller;
+import com.byd.dglab.integration.v4.V4RelayServer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.URI;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/**
- * WebSocket服务
- * 负责启动局域网控制端服务，并与 DG-LAB APP 完成扫码配对
- */
-public class WebSocketService {
-
-    private static final String TAG = Constants.LOG_TAG + "_WebSocket";
-
+/** Owns the local V4 relay and the application's loopback controller. */
+public final class WebSocketService {
     private final ControlCommandListener listener;
-    private final Handler handler;
-    private final SocketProtocolHelper protocolHelper;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private final String serverUrl;
+    private static final ExecutorService SHUTDOWN_WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "dglab-v4-stop"); thread.setDaemon(true); return thread;
+    });
+    private V4RelayServer server;
+    private V4Controller controller;
+    private boolean starting;
+    private boolean connected;
+    private String qrContent;
+    private int generation;
 
-    private LocalControlServer localControlServer;
-    private boolean isConnected = false;
-    private boolean isPaired = false;
-    private int reconnectAttempts = 0;
-    private boolean isReconnecting = false;
-    private int lastStrengthA = Integer.MIN_VALUE;
-    private int lastStrengthB = Integer.MIN_VALUE;
-    private String controllerClientId;
-    private String pairedTargetId;
-    private WebSocket pairedSocket;
-    private String qrCodeContent;
-    private final Map<String, Runnable> waveformTasks = new HashMap<>();
-
-    private static final long WAVEFORM_REPEAT_INTERVAL_MS = 1000L;
-    private static final long WAVEFORM_CLEAR_DELAY_MS = 150L;
-
-    private static class ClientSession {
-        final String appClientId;
-        final String requestedControllerId;
-
-        ClientSession(String appClientId, String requestedControllerId) {
-            this.appClientId = appClientId;
-            this.requestedControllerId = requestedControllerId;
-        }
-    }
-
-    public WebSocketService(ControlCommandListener listener) {
-        this(listener, Constants.SOCKET_SERVER_URL);
-    }
-
+    public WebSocketService(ControlCommandListener listener) { this(listener, Constants.SOCKET_SERVER_URL); }
     public WebSocketService(ControlCommandListener listener, String serverUrl) {
-        this.listener = listener;
-        this.serverUrl = serverUrl;
-        this.handler = new Handler(Looper.getMainLooper());
-        this.protocolHelper = new SocketProtocolHelper();
+        this.listener = listener; this.serverUrl = serverUrl;
     }
-
-    /**
-     * 启动本地控制服务
-     */
-    public void connect() {
+    public synchronized void connect() {
+        if (connected || starting) return;
+        int token = ++generation;
+        starting = true;
         try {
-            if (isConnected) {
-                Log.d(TAG, "Control server already running");
-                return;
-            }
-
-            URI serverUri = URI.create(serverUrl);
-            controllerClientId = UUID.randomUUID().toString();
-            pairedTargetId = null;
-            pairedSocket = null;
-            isPaired = false;
-            qrCodeContent = protocolHelper.generateQrCodeContent(buildAdvertisedEndpoint(serverUri), controllerClientId);
-
-            localControlServer = new LocalControlServer(new InetSocketAddress(serverUri.getPort()));
-            localControlServer.start();
-
-            isConnected = true;
-            reconnectAttempts = 0;
-            isReconnecting = false;
-
-            if (listener != null) {
-                final String qr = qrCodeContent;
+            URI uri = URI.create(serverUrl);
+            if (!"ws".equals(uri.getScheme()) || uri.getHost() == null || uri.getPort() < 1
+                    || uri.getPort() > 65535 || uri.getRawQuery() != null || uri.getFragment() != null
+                    || uri.getUserInfo() != null)
+                throw new IllegalArgumentException("本地服务地址需要 ws://主机:端口，可包含路径");
+            String path = uri.getPath().isEmpty() ? "/" : uri.getPath();
+            String advertised = advertisedEndpoint(uri, path);
+            server = new V4RelayServer(new InetSocketAddress(uri.getPort()), path, new V4RelayServer.Listener() {
+                @Override public void onStarted() {
+                    handler.post(() -> openController(token, uri.getPort(), path, advertised));
+                }
+                @Override public void onFailure(Exception error) {
+                    handler.post(() -> fail(token, error.getMessage()));
+                }
+                @Override public void onDiagnostic(String message) {
+                    handler.post(() -> {
+                        synchronized (WebSocketService.this) {
+                            if (generation == token) emit("diagnostic", message);
+                        }
+                    });
+                }
+            });
+            V4RelayServer toStart = server;
+            SHUTDOWN_WORKER.execute(toStart::start);
+            handler.postDelayed(() -> {
+                synchronized (WebSocketService.this) {
+                    if (generation == token && starting) fail(token, "V4 服务启动超时");
+                }
+            }, Constants.CONNECTION_TIMEOUT_MS);
+        } catch (Exception error) { fail(token, error.getMessage()); }
+    }
+    private synchronized void openController(int token, int port, String path, String advertised) {
+        if (generation != token || !starting) return;
+        controller = new V4Controller(URI.create("ws://127.0.0.1:" + port + path), new V4Controller.Listener() {
+            @Override public void onEvent(String type, String data) {
                 handler.post(() -> {
-                    listener.onResponseReceived("connection", "opened");
-                    listener.onResponseReceived("qrCode", qr);
+                    synchronized (WebSocketService.this) {
+                        if (generation != token) return;
+                        if ("ready".equals(type)) {
+                            qrContent = new SocketProtocolHelper().generateQrCodeContent(advertised, data);
+                            connected = true; starting = false;
+                            emit("connection", "opened"); emit("qrCode", qrContent);
+                        } else if ("closed".equals(type)) {
+                            disconnect();
+                        } else emit(type, data);
+                    }
                 });
             }
-
-            Log.d(TAG, "Local control server started: " + qrCodeContent);
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error connecting to WebSocket", e);
-            if (listener != null) {
-                handler.post(() -> listener.onError("connection", e.getMessage()));
-            }
-        }
-    }
-
-    /**
-     * 断开连接
-     */
-    public void disconnect() {
-        try {
-            if (pairedSocket != null && pairedSocket.isOpen() && controllerClientId != null && pairedTargetId != null) {
-                String breakMessage = protocolHelper.generateBreakMessage(controllerClientId, pairedTargetId);
-                if (breakMessage != null) {
-                    pairedSocket.send(breakMessage);
-                }
-                pairedSocket.close();
-            }
-            if (localControlServer != null) {
-                localControlServer.stop();
-                localControlServer = null;
-            }
-            isConnected = false;
-            isPaired = false;
-            isReconnecting = false;
-            lastStrengthA = Integer.MIN_VALUE;
-            lastStrengthB = Integer.MIN_VALUE;
-            controllerClientId = null;
-            pairedTargetId = null;
-            pairedSocket = null;
-            qrCodeContent = null;
-            clearAllWaveformTasks();
-
-            Log.d(TAG, "WebSocket disconnected");
-
-            if (listener != null) {
-                handler.post(() -> listener.onResponseReceived("connection", "closed"));
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error disconnecting WebSocket", e);
-        }
-    }
-
-    /**
-     * 发送双通道强度控制命令
-     */
-    public void sendStrengthCommand(int strengthA, int strengthB) {
-        if (pairedSocket == null || !pairedSocket.isOpen() || controllerClientId == null || pairedTargetId == null) {
-            if (listener != null) {
-                handler.post(() -> listener.onError("send", "DG-LAB APP 尚未扫码配对"));
-            }
-            return;
-        }
-
-        int safeStrengthA = Math.max(Constants.INTENSITY_MIN, Math.min(Constants.INTENSITY_MAX, strengthA));
-        int safeStrengthB = Math.max(Constants.INTENSITY_MIN, Math.min(Constants.INTENSITY_MAX, strengthB));
-
-        if (safeStrengthA == lastStrengthA && safeStrengthB == lastStrengthB) {
-            return;
-        }
-
-        String commandA = protocolHelper.generateStrengthMessage(controllerClientId, pairedTargetId, 1, 2, safeStrengthA);
-        String commandB = protocolHelper.generateStrengthMessage(controllerClientId, pairedTargetId, 2, 2, safeStrengthB);
-        if (commandA != null && commandB != null) {
-            lastStrengthA = safeStrengthA;
-            lastStrengthB = safeStrengthB;
-            sendCommand("setStrengthA", commandA);
-            sendCommand("setStrengthB", commandB);
-        }
-    }
-
-    public void sendWaveformCommand(int channel, String waveformData) {
-        sendWaveformCommand(channel, waveformData, Constants.WAVEFORM_DURATION_DEFAULT_SECONDS);
-    }
-
-    public void sendWaveformCommand(int channel, String waveformData, int durationSeconds) {
-        if (pairedSocket == null || !pairedSocket.isOpen() || controllerClientId == null || pairedTargetId == null) {
-            if (listener != null) {
-                handler.post(() -> listener.onError("send", "DG-LAB APP 尚未扫码配对"));
-            }
-            return;
-        }
-
-        if (waveformData == null || waveformData.trim().isEmpty()) {
-            return;
-        }
-
-        int safeDurationSeconds = Math.max(Constants.WAVEFORM_DURATION_MIN_SECONDS,
-                Math.min(Constants.WAVEFORM_DURATION_MAX_SECONDS, durationSeconds));
-        scheduleWaveform(channel, waveformData.trim(), safeDurationSeconds);
-    }
-
-    public String getQrCodeContent() {
-        return qrCodeContent;
-    }
-
-    /**
-     * 发送命令到服务器
-     * @param commandType 命令类型
-     * @param commandData 命令数据
-     */
-    private void sendCommand(String commandType, String commandData) {
-        try {
-            if (!isConnected || pairedSocket == null || !pairedSocket.isOpen()) {
-                Log.w(TAG, "Cannot send command: not connected");
-                if (listener != null) {
-                    handler.post(() -> listener.onError("send", "Not connected"));
-                }
-                return;
-            }
-
-            pairedSocket.send(commandData);
-            Log.d(TAG, "Sent command: " + commandType + " - " + commandData);
-            emitDiagnostic("sent " + commandType + ": " + commandData);
-
-            // 通知监听器
-            if (listener != null) {
-                handler.post(() -> listener.onCommandSent(commandType, commandData));
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error sending command", e);
-            if (listener != null) {
-                handler.post(() -> listener.onError("send", e.getMessage()));
-            }
-        }
-    }
-
-    private void scheduleWaveform(int channel, String waveformData, int durationSeconds) {
-        final String channelName = channel == 1 ? "A" : "B";
-        final String taskKey = "waveform-" + channelName;
-        final int repeatCount = Math.max(1, durationSeconds);
-
-        emitDiagnostic("schedule waveform channel=" + channelName + ", duration=" + durationSeconds + "s, repeats=" + repeatCount);
-
-        Runnable existingTask = waveformTasks.remove(taskKey);
-        if (existingTask != null) {
-            handler.removeCallbacks(existingTask);
-            String clearCommand = protocolHelper.generateClearMessage(controllerClientId, pairedTargetId, channel);
-            if (clearCommand != null) {
-                sendCommand("clearWaveform" + channelName, clearCommand);
-            }
-        }
-
-        Runnable sendTask = new Runnable() {
-            private int remaining = repeatCount;
-
-            @Override
-            public void run() {
-                if (pairedSocket == null || !pairedSocket.isOpen() || controllerClientId == null || pairedTargetId == null) {
-                    waveformTasks.remove(taskKey);
-                    return;
-                }
-
-                String pulseCommand = protocolHelper.generatePulseMessage(controllerClientId, pairedTargetId, channelName, waveformData);
-                if (pulseCommand != null) {
-                    sendCommand("setWaveform" + channelName, pulseCommand);
-                }
-
-                remaining--;
-                if (remaining > 0) {
-                    handler.postDelayed(this, WAVEFORM_REPEAT_INTERVAL_MS);
-                } else {
-                    waveformTasks.remove(taskKey);
-                }
-            }
-        };
-
-        waveformTasks.put(taskKey, sendTask);
-        handler.postDelayed(sendTask, existingTask != null ? WAVEFORM_CLEAR_DELAY_MS : 0L);
-    }
-
-    private void emitDiagnostic(String diagnosticMessage) {
-        if (listener != null) {
-            handler.post(() -> listener.onResponseReceived("diagnostic", diagnosticMessage));
-        }
-    }
-
-    private void clearAllWaveformTasks() {
-        for (Runnable task : waveformTasks.values()) {
-            handler.removeCallbacks(task);
-        }
-        waveformTasks.clear();
-    }
-
-    /**
-     * 处理接收到的消息
-     * @param message 消息内容
-     */
-    private void handleIncomingMessage(String message) {
-        try {
-            Map<String, Object> parsedResponse = protocolHelper.parseJsonResponse(message);
-            if (parsedResponse == null) {
-                return;
-            }
-
-            if (listener != null) {
-                String responseType = parsedResponse.containsKey("type")
-                        ? String.valueOf(parsedResponse.get("type"))
-                        : "api";
+            @Override public void onError(String message) {
                 handler.post(() -> {
-                    listener.onResponseReceived("diagnostic", "raw message: " + message);
-                    listener.onResponseReceived(responseType, message);
+                    synchronized (WebSocketService.this) {
+                        if (generation == token && listener != null) listener.onError("protocol", message);
+                    }
                 });
             }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error handling incoming message", e);
-        }
-    }
-
-    /**
-     * 调度重连
-     */
-    private void scheduleReconnect() {
-        if (isReconnecting) return;
-
-        isReconnecting = true;
-        reconnectAttempts++;
-
-        Log.d(TAG, "Scheduling reconnect attempt " + reconnectAttempts + " in " +
-                Constants.RECONNECT_INTERVAL_MS + "ms");
-
-        handler.postDelayed(() -> {
-            if (!isConnected && reconnectAttempts <= Constants.MAX_RECONNECT_ATTEMPTS) {
-                Log.d(TAG, "Attempting to reconnect...");
-                connect();
-            } else {
-                isReconnecting = false;
+            @Override public void onSent(String method, String data) {
+                handler.post(() -> {
+                    synchronized (WebSocketService.this) {
+                        if (generation == token && listener != null) listener.onCommandSent(method, data);
+                    }
+                });
             }
-        }, Constants.RECONNECT_INTERVAL_MS);
+        });
+        controller.connect();
     }
-
-    /**
-     * 检查连接状态
-     * @return 是否已连接
-     */
-    public boolean isConnected() {
-        return isConnected;
+    private synchronized void fail(int token, String message) {
+        if (generation != token) return;
+        disconnect();
+        if (listener != null) listener.onError("connection", message == null ? "V4 服务启动失败" : message);
     }
-
-    public boolean isPaired() {
-        return isPaired;
+    public synchronized void disconnect() {
+        ++generation;
+        V4Controller oldController = controller; controller = null;
+        V4RelayServer oldServer = server; server = null;
+        connected = false; starting = false; qrContent = null;
+        if (oldController != null) oldController.shutdown();
+        if (oldServer != null) SHUTDOWN_WORKER.execute(() -> {
+            try {
+                if (oldController != null) oldController.closeBlocking();
+                oldServer.shutdown();
+            }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        });
+        emit("connection", "closed");
     }
-
-    /**
-     * 获取重连尝试次数
-     * @return 重连次数
-     */
-    public int getReconnectAttempts() {
-        return reconnectAttempts;
+    private void emit(String type, String data) {
+        int token = generation;
+        if (listener != null) handler.post(() -> {
+            synchronized (WebSocketService.this) {
+                if (generation == token) listener.onResponseReceived(type, data);
+            }
+        });
     }
-
-    private String buildAdvertisedEndpoint(URI configuredUri) {
-        String host = configuredUri.getHost();
-        if (host == null || Constants.SOCKET_SERVER_BIND_HOST.equals(host) || "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host)) {
-            host = findLocalIpv4Address();
-        }
-        return "ws://" + host + ":" + configuredUri.getPort();
+    public synchronized boolean isConnected() { return connected; }
+    public synchronized boolean isPaired() { return controller != null && controller.isPaired(); }
+    public synchronized boolean isOutputReady() { return controller != null && controller.isOutputReady(); }
+    public synchronized String getQrCodeContent() { return qrContent; }
+    public synchronized void sendStrengthCommand(int a, int b) {
+        if (controller != null) controller.setStrength(a, b);
     }
-
-    private String findLocalIpv4Address() {
+    public synchronized void sendWaveformCommand(int channel, String frames) {
+        sendWaveformCommand(channel, frames, Constants.WAVEFORM_DURATION_DEFAULT_SECONDS);
+    }
+    public synchronized void sendWaveformCommand(int channel, String frames, int seconds) {
+        if (controller == null) return;
         try {
-            for (NetworkInterface networkInterface : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                for (InetAddress inetAddress : Collections.list(networkInterface.getInetAddresses())) {
-                    if (!inetAddress.isLoopbackAddress() && inetAddress.getHostAddress().indexOf(':') < 0) {
-                        return inetAddress.getHostAddress();
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to get local IP", e);
+            controller.sendWaveform(channel, frames, Math.max(Constants.WAVEFORM_DURATION_MIN_SECONDS,
+                    Math.min(Constants.WAVEFORM_DURATION_MAX_SECONDS, seconds)));
+        } catch (IllegalArgumentException error) {
+            if (listener != null) listener.onError("protocol", error.getMessage());
         }
-        return "127.0.0.1";
     }
-
-    private class LocalControlServer extends WebSocketServer {
-        LocalControlServer(InetSocketAddress address) {
-            super(address);
-        }
-
-        @Override
-        public void onOpen(WebSocket conn, ClientHandshake handshake) {
-            String appClientId = UUID.randomUUID().toString();
-            String requestedControllerId = extractControllerIdFromPath(handshake.getResourceDescriptor());
-            conn.setAttachment(new ClientSession(appClientId, requestedControllerId));
-            String bindMessage = protocolHelper.generateBindMessage(appClientId, "", "targetId");
-            if (bindMessage != null) {
-                conn.send(bindMessage);
-            }
-            Log.d(TAG, "App connected: appClientId=" + appClientId
-                    + ", requestedControllerId=" + requestedControllerId
-                    + ", path=" + handshake.getResourceDescriptor());
-        }
-
-        @Override
-        public void onClose(WebSocket conn, int code, String reason, boolean remote) {
-            if (conn == pairedSocket) {
-                clearAllWaveformTasks();
-                pairedSocket = null;
-                pairedTargetId = null;
-                isPaired = false;
-                lastStrengthA = Integer.MIN_VALUE;
-                lastStrengthB = Integer.MIN_VALUE;
-                if (listener != null) {
-                    handler.post(() -> listener.onResponseReceived(Constants.MSG_TYPE_BREAK,
-                            protocolHelper.generateBreakMessage(controllerClientId != null ? controllerClientId : "", "")));
+    public synchronized void stopOutput() { if (controller != null) controller.stopOutput(); }
+    private String advertisedEndpoint(URI uri, String path) {
+        String host = uri.getHost();
+        if (Constants.SOCKET_SERVER_BIND_HOST.equals(host) || "127.0.0.1".equals(host)
+                || "localhost".equalsIgnoreCase(host)) host = localIpv4();
+        if (host.indexOf(':') >= 0 && !host.startsWith("[")) host = "[" + host + "]";
+        return "ws://" + host + ":" + uri.getPort() + ("/".equals(path) ? "" : path);
+    }
+    private String localIpv4() {
+        try {
+            String candidate = null;
+            for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!network.isUp() || network.isLoopback() || network.isVirtual()) continue;
+                for (InetAddress address : Collections.list(network.getInetAddresses())) {
+                    String host = address.getHostAddress();
+                    if (address.isLoopbackAddress() || address.isLinkLocalAddress() || host.indexOf(':') >= 0) continue;
+                    if (address.isSiteLocalAddress()) return host;
+                    if (candidate == null) candidate = host;
                 }
             }
-        }
-
-        @Override
-        public void onMessage(WebSocket conn, String message) {
-            Log.d(TAG, "Received message: " + message);
-            Map<String, Object> parsed = protocolHelper.parseJsonResponse(message);
-            if (parsed == null) {
-                String error = protocolHelper.generateErrorMessage("", "", Constants.RESULT_INVALID_PAYLOAD);
-                if (error != null) {
-                    conn.send(error);
-                }
-                return;
-            }
-
-            String type = parsed.containsKey("type") ? String.valueOf(parsed.get("type")) : "";
-            String clientId = parsed.containsKey("clientId") ? String.valueOf(parsed.get("clientId")) : "";
-            String targetId = parsed.containsKey("targetId") ? String.valueOf(parsed.get("targetId")) : "";
-
-            if (Constants.MSG_TYPE_BIND.equals(type)) {
-                ClientSession session = conn.getAttachment();
-                String attachedAppId = session != null ? session.appClientId : null;
-                String requestedControllerId = session != null ? session.requestedControllerId : null;
-
-                boolean appIdMatches = attachedAppId != null && attachedAppId.equals(targetId);
-                boolean controllerIdMatches = controllerClientId != null && controllerClientId.equals(clientId);
-                boolean requestedIdMatches = requestedControllerId != null && requestedControllerId.equals(clientId);
-                boolean controllerMatches = controllerIdMatches || requestedIdMatches || controllerClientId == null;
-
-                Log.d(TAG, "Bind check. clientId=" + clientId
-                        + ", targetId=" + targetId
-                        + ", controllerClientId=" + controllerClientId
-                        + ", requestedControllerId=" + requestedControllerId
-                        + ", attachedAppId=" + attachedAppId
-                        + ", controllerMatches=" + controllerMatches
-                        + ", appIdMatches=" + appIdMatches);
-
-                if (clientId.isEmpty() || targetId.isEmpty()) {
-                    String reason = Constants.RESULT_INVALID_PAYLOAD;
-                    Log.w(TAG, "Bind rejected. clientId=" + clientId
-                            + ", targetId=" + targetId
-                            + ", requestedControllerId=" + requestedControllerId
-                            + ", controllerClientId=" + controllerClientId
-                            + ", attachedAppId=" + attachedAppId);
-                    if (listener != null) {
-                        String finalReason = reason;
-                        handler.post(() -> listener.onResponseReceived("diagnostic",
-                                "bind rejected: clientId=" + clientId + ", targetId=" + targetId + ", reason=" + finalReason));
-                    }
-
-                    String error = protocolHelper.generateErrorMessage(clientId, targetId, reason);
-                    if (error != null) {
-                        conn.send(error);
-                    }
-                    return;
-                }
-
-                if (!controllerMatches || !appIdMatches) {
-                    String reason = !appIdMatches ? Constants.RESULT_TARGET_NOT_FOUND : Constants.RESULT_NOT_PAIRED;
-                    Log.w(TAG, "Bind rejected. clientId=" + clientId
-                            + ", targetId=" + targetId
-                            + ", requestedControllerId=" + requestedControllerId
-                            + ", controllerClientId=" + controllerClientId
-                            + ", attachedAppId=" + attachedAppId);
-                    if (listener != null) {
-                        String finalReason = reason;
-                        handler.post(() -> listener.onResponseReceived("diagnostic",
-                                "bind rejected: clientId=" + clientId + ", targetId=" + targetId + ", reason=" + finalReason));
-                    }
-
-                    String error = protocolHelper.generateBindMessage(clientId, targetId, reason);
-                    if (error != null) {
-                        conn.send(error);
-                    }
-                    return;
-                }
-
-                if (pairedSocket != null && pairedSocket != conn) {
-                    String error = protocolHelper.generateBindMessage(clientId, targetId, Constants.RESULT_ALREADY_BOUND);
-                    if (error != null) {
-                        conn.send(error);
-                    }
-                    return;
-                }
-
-                pairedSocket = conn;
-                pairedTargetId = targetId;
-                isPaired = true;
-                String success = protocolHelper.generateBindMessage(controllerClientId, pairedTargetId, Constants.RESULT_SUCCESS);
-                if (success != null) {
-                    conn.send(success);
-                }
-                if (listener != null) {
-                    String finalClientId = clientId;
-                    String finalTargetId = targetId;
-                    handler.post(() -> listener.onResponseReceived(Constants.MSG_TYPE_BIND, success));
-                    handler.post(() -> listener.onResponseReceived("diagnostic",
-                            "bind accepted: clientId=" + finalClientId + ", targetId=" + finalTargetId));
-                }
-                return;
-            }
-
-            handleIncomingMessage(message);
-        }
-
-        @Override
-        public void onError(WebSocket conn, Exception ex) {
-            Log.e(TAG, "Server error", ex);
-            if (listener != null) {
-                handler.post(() -> listener.onError("server", ex.getMessage()));
-            }
-        }
-
-        @Override
-        public void onStart() {
-            Log.d(TAG, "Local server started");
-        }
-
-        private String extractControllerIdFromPath(String resourceDescriptor) {
-            if (resourceDescriptor == null || resourceDescriptor.isEmpty() || "/".equals(resourceDescriptor)) {
-                return null;
-            }
-
-            String normalized = resourceDescriptor;
-            int queryIndex = normalized.indexOf('?');
-            if (queryIndex >= 0) {
-                normalized = normalized.substring(0, queryIndex);
-            }
-
-            if (normalized.startsWith("/")) {
-                normalized = normalized.substring(1);
-            }
-
-            if (normalized.endsWith("/")) {
-                normalized = normalized.substring(0, normalized.length() - 1);
-            }
-
-            return normalized.isEmpty() ? null : normalized;
-        }
+            if (candidate != null) return candidate;
+        } catch (Exception error) { throw new IllegalStateException("无法获取局域网地址", error); }
+        throw new IllegalStateException("未找到可用的局域网 IPv4 地址");
     }
 }

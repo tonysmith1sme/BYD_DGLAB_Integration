@@ -104,31 +104,6 @@ public class SpeedToControlConverter {
     }
 
     /**
-     * 生成B0指令（基于车速）
-     * @param speedKmH 车速（km/h）
-     * @param channel 通道（A或B）
-     * @return B0指令字符串
-     */
-    public String generateB0Command(double speedKmH, String channel) {
-        int intensity = convertSpeedToIntensity(speedKmH);
-        SocketProtocolHelper helper = new SocketProtocolHelper();
-        return helper.generateB0Command(channel, intensity);
-    }
-
-    /**
-     * 生成BF指令（基于车速）
-     * @param speedKmH 车速（km/h）
-     * @param channel 通道（A或B）
-     * @return BF指令字符串
-     */
-    public String generateBFCommand(double speedKmH, String channel) {
-        int intensity = convertSpeedToIntensity(speedKmH);
-        int frequency = convertSpeedToFrequency(speedKmH);
-        SocketProtocolHelper helper = new SocketProtocolHelper();
-        return helper.generateBFCommand(channel, frequency, intensity);
-    }
-
-    /**
      * 数据平滑处理
      * 使用移动平均滤波减少车速波动
      * @param newSpeed 新的车速值

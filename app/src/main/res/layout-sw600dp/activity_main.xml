@@ -1,0 +1,115 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="?attr/colorSurface" android:paddingLeft="16dp" android:paddingRight="16dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView style="@style/Tablet.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/main_title" android:id="@+id/titleTextView" android:textSize="20sp" />
+        </LinearLayout>
+        <TextView style="@style/Tablet.Caption" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/status_service_stopped" android:id="@+id/statusTextView" android:background="@drawable/shape_status_badge_rounded" android:paddingLeft="16dp" android:paddingRight="16dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_marginEnd="16dp" />
+        <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.TonalButton" android:id="@+id/permissionCheckButton" android:layout_width="wrap_content" android:layout_height="48dp" android:text="@string/tablet_permission_action" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:layout_marginTop="8dp" android:layout_marginBottom="8dp" android:baselineAligned="false">
+        <androidx.core.widget.NestedScrollView android:id="@+id/tabletMonitorScroll" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:fillViewport="true" android:clipToPadding="true" android:scrollbars="vertical" android:layout_marginEnd="16dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <com.google.android.material.card.MaterialCardView style="@style/Tablet.Card" android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
+                        <TextView style="@style/Tablet.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/monitor_title" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:paddingTop="8dp" android:paddingBottom="8dp" android:baselineAligned="true">
+                            <TextView style="@style/Tablet.Speed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tablet_no_sample" android:id="@+id/speedTextView" android:textSize="60sp" android:includeFontPadding="false" />
+                            <TextView style="@style/Tablet.Caption" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/speed_unit" android:textSize="16sp" />
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:baselineAligned="false">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:background="@drawable/tablet_metric_background" android:backgroundTint="?attr/colorSecondaryContainer" android:layout_marginEnd="4dp" android:layout_marginStart="4dp">
+                                <TextView style="@style/Tablet.Number" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tablet_no_sample" android:id="@+id/intensityTextView" android:textSize="28sp" android:includeFontPadding="false" />
+                                <TextView style="@style/Tablet.Caption" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/intensity_label" />
+                            </LinearLayout>
+                            <LinearLayout android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:background="@drawable/tablet_metric_background" android:backgroundTint="?attr/colorTertiaryContainer" android:layout_marginEnd="4dp" android:layout_marginStart="4dp">
+                                <TextView style="@style/Tablet.Number" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tablet_no_sample" android:id="@+id/frequencyTextView" android:textSize="28sp" android:includeFontPadding="false" />
+                                <TextView style="@style/Tablet.Caption" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/frequency_unit" />
+                            </LinearLayout>
+                        </LinearLayout>
+                        <TextView style="@style/Tablet.Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/data_source_title" android:layout_marginTop="8dp" />
+                        <RadioGroup android:id="@+id/dataSourceRadioGroup" android:layout_width="match_parent" android:layout_height="48dp" android:orientation="horizontal">
+                            <RadioButton android:id="@+id/gpsOnlyRadio" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="@string/tablet_source_gps" android:textSize="14sp" android:textColor="?attr/colorOnSurface" android:minWidth="0dp" android:paddingLeft="0dp" android:paddingRight="0dp" />
+                            <RadioButton android:id="@+id/bydAutoRadio" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="@string/tablet_source_auto" android:textSize="14sp" android:textColor="?attr/colorOnSurface" android:minWidth="0dp" android:paddingLeft="0dp" android:paddingRight="0dp" />
+                            <RadioButton android:id="@+id/bydOnlyRadio" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="@string/tablet_source_byd" android:textSize="14sp" android:textColor="?attr/colorOnSurface" android:minWidth="0dp" android:paddingLeft="0dp" android:paddingRight="0dp" />
+                        </RadioGroup>
+                        <TextView style="@style/Tablet.Caption" android:id="@+id/dataSourceStatusTextView" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="0dp" android:maxLines="2" android:ellipsize="end" android:text="@string/data_source_current_gps" android:layout_marginTop="4dp" />
+                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/colorOutlineVariant" android:layout_marginTop="8dp" android:layout_marginBottom="8dp" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                            <TextView style="@style/Tablet.Caption" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/root_grant_title" />
+                            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/rootGrantSwitch" android:layout_width="wrap_content" android:layout_height="48dp" android:contentDescription="@string/root_grant_title" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+        <androidx.core.widget.NestedScrollView android:id="@+id/tabletWaveformScroll" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.05" android:fillViewport="true" android:clipToPadding="true" android:scrollbars="vertical" android:layout_marginEnd="16dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <com.google.android.material.card.MaterialCardView style="@style/Tablet.Card" android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
+                        <TextView style="@style/Tablet.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tablet_waveform_title" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp" android:baselineAligned="false">
+                            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="0dp" android:layout_height="wrap_content" android:hint="@string/tablet_multiplier_hint" android:layout_weight="1" android:layout_marginEnd="6dp">
+                                <com.google.android.material.textfield.TextInputEditText android:id="@+id/reportMultiplierEditText" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp" android:inputType="numberDecimal" android:singleLine="true" android:textSize="16sp" />
+                            </com.google.android.material.textfield.TextInputLayout>
+                            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="0dp" android:layout_height="wrap_content" android:hint="@string/tablet_duration_hint" android:layout_weight="1" android:layout_marginStart="6dp">
+                                <com.google.android.material.textfield.TextInputEditText android:id="@+id/waveformDurationEditText" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp" android:inputType="number" android:singleLine="true" android:textSize="16sp" />
+                            </com.google.android.material.textfield.TextInputLayout>
+                        </LinearLayout>
+                        <TextView style="@style/Tablet.Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/waveform_selector_label" android:layout_marginTop="8dp" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp" android:baselineAligned="false">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="4dp" android:layout_marginStart="4dp">
+                                <TextView style="@style/Tablet.Caption" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/waveform_selector_channel_a" />
+                                <Spinner android:id="@+id/waveformSpinnerA" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="6dp" android:background="@drawable/tablet_field_background" android:paddingLeft="8dp" android:paddingRight="4dp" android:popupBackground="?attr/colorSurfaceContainerHigh" android:spinnerMode="dropdown" />
+                            </LinearLayout>
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="4dp" android:layout_marginStart="4dp">
+                                <TextView style="@style/Tablet.Caption" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/waveform_selector_channel_b" />
+                                <Spinner android:id="@+id/waveformSpinnerB" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="6dp" android:background="@drawable/tablet_field_background" android:paddingLeft="8dp" android:paddingRight="4dp" android:popupBackground="?attr/colorSurfaceContainerHigh" android:spinnerMode="dropdown" />
+                            </LinearLayout>
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="8dp">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                                <TextView style="@style/Tablet.Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/waveform_throttle_title" />
+                            </LinearLayout>
+                            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/waveformThrottleSwitch" android:layout_width="wrap_content" android:layout_height="48dp" android:contentDescription="@string/waveform_throttle_title" />
+                        </LinearLayout>
+                        <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.TonalButton" android:id="@+id/testWaveformButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="8dp" android:text="@string/test_waveform_action" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+        <androidx.core.widget.NestedScrollView android:id="@+id/tabletConnectionScroll" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:fillViewport="true" android:clipToPadding="true" android:scrollbars="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <com.google.android.material.card.MaterialCardView style="@style/Tablet.Card" android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
+                        <TextView style="@style/Tablet.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/connection_title" />
+                        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/tablet_server_hint" android:layout_marginTop="8dp">
+                            <com.google.android.material.textfield.TextInputEditText android:id="@+id/serverUrlEditText" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp" android:inputType="textUri" android:singleLine="true" android:textSize="16sp" />
+                        </com.google.android.material.textfield.TextInputLayout>
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp" android:baselineAligned="false">
+                            <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button" android:id="@+id/connectButton" android:layout_width="0dp" android:layout_height="48dp" android:text="@string/connect_action" android:layout_weight="1" android:layout_marginEnd="4dp" />
+                            <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.OutlinedButton" android:id="@+id/disconnectButton" android:layout_width="0dp" android:layout_height="48dp" android:text="@string/disconnect_action" android:layout_weight="1" android:layout_marginStart="4dp" />
+                        </LinearLayout>
+                        <ImageView android:id="@+id/qrCodeImageView" android:layout_width="120dp" android:layout_height="120dp" android:layout_gravity="center_horizontal" android:layout_marginTop="8dp" android:padding="8dp" android:background="@drawable/tablet_qr_background" android:src="@drawable/ic_qr_placeholder" android:contentDescription="@string/qr_code_preview" android:scaleType="fitCenter" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp" android:baselineAligned="false">
+                            <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.TextButton" android:id="@+id/applyUrlButton" android:layout_width="0dp" android:layout_height="48dp" android:text="@string/apply_address" android:layout_weight="1" />
+                            <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.TextButton" android:id="@+id/scanQrButton" android:layout_width="0dp" android:layout_height="48dp" android:text="@string/scan_qr" android:layout_weight="1" />
+                        </LinearLayout>
+                        <TextView style="@style/Tablet.Caption" android:id="@+id/qrHintTextView" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:text="@string/qr_hint_idle" android:maxLines="3" android:ellipsize="end" android:layout_marginTop="4dp" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </LinearLayout>
+    <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="48dp" app:cardCornerRadius="16dp" app:cardBackgroundColor="?attr/colorSurfaceInverse" app:strokeWidth="0dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingLeft="16dp" android:paddingRight="16dp" android:paddingTop="0dp" android:paddingBottom="0dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView style="@style/Tablet.Section" android:layout_width="0dp" android:layout_height="wrap_content" android:text="@string/log_title" android:textColor="?attr/colorOnSurfaceInverse" android:layout_weight="1" />
+                <com.google.android.material.button.MaterialButton style="@style/Widget.Material3.Button.TextButton" android:id="@+id/showLogButton" android:layout_width="wrap_content" android:layout_height="48dp" android:text="@string/tablet_show_log" android:textColor="?attr/colorOnSurfaceInverse" />
+            </LinearLayout>
+            <ScrollView android:id="@+id/logScrollView" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp" android:fillViewport="true" android:scrollbars="vertical" android:visibility="gone">
+                <TextView android:id="@+id/logTextView" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="monospace" android:textSize="12sp" android:lineSpacingExtra="3dp" android:textColor="?attr/colorOnSurfaceInverse" android:text="@string/log_initial" />
+            </ScrollView>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+</LinearLayout>

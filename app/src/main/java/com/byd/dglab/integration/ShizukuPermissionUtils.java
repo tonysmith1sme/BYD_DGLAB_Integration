@@ -2,11 +2,9 @@ package com.byd.dglab.integration;
 
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.os.IBinder;
 import android.util.Log;
 
 import rikka.shizuku.Shizuku;
-import rikka.shizuku.ShizukuBinderWrapper;
 import rikka.shizuku.ShizukuProvider;
 
 /**
@@ -65,9 +63,8 @@ public class ShizukuPermissionUtils {
     public static void requestShizukuPermission(Shizuku.OnRequestPermissionResultListener listener) {
         try {
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                Shizuku.requestPermission(0);
-                // 监听结果
                 Shizuku.addRequestPermissionResultListener(listener);
+                Shizuku.requestPermission(0);
             }
         } catch (Exception e) {
             Log.e(TAG, "Failed to request Shizuku permission", e);
@@ -76,7 +73,7 @@ public class ShizukuPermissionUtils {
 
     /**
      * 使用 Shizuku 检查权限状态
-     * 通过 Shizuku Binder 包装检查权限
+     * 检查 Shizuku 服务进程的权限，不代表本应用已经获得该权限。
      */
     public static int checkPermissionWithShizuku(String permission) {
         try {
@@ -84,17 +81,7 @@ public class ShizukuPermissionUtils {
                 return PackageManager.PERMISSION_DENIED;
             }
 
-            IBinder binder = Shizuku.getBinder();
-            if (binder == null) {
-                return PackageManager.PERMISSION_DENIED;
-            }
-
-            // 使用 ShizukuBinderWrapper 包装系统服务
-            ShizukuBinderWrapper wrapper = new ShizukuBinderWrapper(binder);
-            // 这里可以通过 wrapper 调用系统权限检查服务
-            // 实际实现需要根据具体需求调用相应系统服务
-
-            return PackageManager.PERMISSION_GRANTED;
+            return Shizuku.checkRemotePermission(permission);
         } catch (Exception e) {
             Log.e(TAG, "Error checking permission via Shizuku: " + permission, e);
             return PackageManager.PERMISSION_DENIED;

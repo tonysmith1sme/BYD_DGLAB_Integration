@@ -1,9 +1,7 @@
 <resources>
     <string name="app_name">BYD_DGLAB_Integration</string>
     <string name="main_title">BYD DG-LAB 集成控制</string>
-    <string name="main_subtitle">车速采集、参数映射与设备联动</string>
     <string name="monitor_title">实时监控</string>
-    <string name="monitor_subtitle">以 Material You 信息卡片展示当前车速与映射结果</string>
     <string name="report_multiplier_hint">回报倍率，默认 1.0x</string>
     <string name="waveform_selector_label">波形预设</string>
     <string name="waveform_duration_hint">波形持续时间（秒），默认 5</string>
@@ -31,7 +29,7 @@
     <string name="status_service_stopping">停止服务中</string>
     <string name="status_service_failed">服务启动失败</string>
     <string name="data_source_title">车速来源</string>
-    <string name="data_source_subtitle">按设备环境选择 GPS 或 BYD 车机 API</string>
+    <string name="data_source_subtitle">选择 GPS 或 BYD 本机 ADB 取速；首次使用请在权限页连接并测试</string>
     <string name="data_source_gps_only">仅使用 GPS</string>
     <string name="data_source_auto">智能切换（优先 BYD，GPS 兜底）</string>
     <string name="data_source_byd_only">仅使用 BYD 车机</string>
@@ -40,23 +38,20 @@
     <string name="log_title">运行日志</string>
     <string name="log_initial">[系统] 应用已初始化。\n[系统] 等待连接。</string>
     <string name="permission_title">权限管理</string>
-    <string name="permission_subtitle">检查标准权限与 BYD 车机权限状态</string>
     <string name="permission_status_title">当前检测状态</string>
-    <string name="permission_status_subtitle">根据当前授权结果展示风险提示与下一步操作</string>
     <string name="permission_status_checking">检查中…</string>
-    <string name="permission_list_title">权限详情列表</string>
-    <string name="permission_list_subtitle">所有所需权限按照分组展示，便于车机环境快速核查</string>
     <string name="back_action">返回</string>
     <string name="request_permissions_action">一键授予权限</string>
-    <string name="permission_all_granted">所有权限已授予</string>
+    <string name="permission_all_granted">标准权限已授予；BYD 取速需单独连接测试</string>
     <string name="permission_partial_missing">部分权限未授予</string>
     <string name="permission_check_complete">权限检查完成</string>
     <string name="permission_request_now">请求权限授予</string>
     <string name="permission_section_byd">BYD 车机系统权限</string>
     <string name="permission_section_standard">标准 Android 权限</string>
+    <string name="byd_reader_title">BYD 车机车速读取</string>
+    <string name="byd_reader_summary">请先开启车机 TCP ADB，并在系统弹窗中允许授权。此处仅测试车速，返回主界面选择 BYD 数据源后参与联动。</string>
 
     <string name="root_settings_title">实验室功能</string>
-    <string name="root_settings_subtitle">针对开发者和高级用户的实验性功能</string>
     <string name="root_grant_title">通过 Root 自动授权</string>
     <string name="root_grant_summary">开启后将尝试通过 Root 权限绕过签名限制（仅限 Root 设备）</string>
     <string name="root_grant_success">Root 权限授予成功</string>
@@ -64,6 +59,6 @@
     <string name="root_not_available">设备未检测到 Root 权限</string>
     <string name="qr_code_preview">DG-LAB 配对二维码</string>
     <string name="qr_hint_idle">启动服务后会在此显示二维码</string>
-    <string name="qr_hint_ready">请使用 DG-LAB APP 扫描此二维码完成配对</string>
+    <string name="qr_hint_ready">请使用 DG-LAB APP 扫描此二维码完成配对（服务地址：%1$s）</string>
     <string name="qr_hint_connected">DG-LAB APP 已完成扫码配对</string>
 </resources>

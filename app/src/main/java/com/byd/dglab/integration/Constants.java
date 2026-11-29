@@ -17,16 +17,10 @@ public class Constants {
     public static final int DG_LAB_SOCKET_SERVER_PORT = 9999;
 
     /** 二维码前缀 */
-    public static final String QR_CODE_PREFIX = "https://www.dungeon-lab.com/app-download.php#DGLAB-SOCKET#";
+    public static final String QR_CODE_PREFIX = "https://dungeon-lab.cn/s/?v=1&action=socket&url=";
 
     /** 连接超时时间（毫秒） */
     public static final int CONNECTION_TIMEOUT_MS = 10000;
-
-    /** 重连间隔时间（毫秒） */
-    public static final int RECONNECT_INTERVAL_MS = 5000;
-
-    /** 最大重连次数 */
-    public static final int MAX_RECONNECT_ATTEMPTS = 5;
 
     // ==================== 数据范围 ====================
     /** 强度最小值 */
@@ -74,68 +68,6 @@ public class Constants {
 
     /** 高速段频率范围 */
     public static final int[] HIGH_SPEED_FREQUENCY_RANGE = {80, 150};
-
-    // ==================== 协议常量 ====================
-    /** 消息类型：绑定 */
-    public static final String MSG_TYPE_BIND = "bind";
-
-    /** 消息类型：普通转发 */
-    public static final String MSG_TYPE_MESSAGE = "msg";
-
-    /** 消息类型：断开 */
-    public static final String MSG_TYPE_BREAK = "break";
-
-    /** 消息类型：错误 */
-    public static final String MSG_TYPE_ERROR = "error";
-
-    /** 消息类型：心跳 */
-    public static final String MSG_TYPE_HEARTBEAT = "heartbeat";
-
-    /** 绑定成功码 */
-    public static final String RESULT_SUCCESS = "200";
-
-    /** 对方断开码 */
-    public static final String RESULT_PEER_DISCONNECTED = "209";
-
-    /** 绑定失败码：已被占用 */
-    public static final String RESULT_ALREADY_BOUND = "400";
-
-    /** 绑定失败码：目标不存在 */
-    public static final String RESULT_TARGET_NOT_FOUND = "401";
-
-    /** 配对关系无效 */
-    public static final String RESULT_NOT_PAIRED = "402";
-
-    /** 非法消息 */
-    public static final String RESULT_INVALID_PAYLOAD = "403";
-
-    /** 目标离线 */
-    public static final String RESULT_NOT_FOUND = "404";
-
-    /** 缺少 channel */
-    public static final String RESULT_CHANNEL_REQUIRED = "406";
-
-    /** 服务器错误 */
-    public static final String RESULT_SERVER_ERROR = "500";
-
-    /** 通道A标识 */
-    public static final String CHANNEL_A = "A";
-
-    /** 通道B标识 */
-    public static final String CHANNEL_B = "B";
-
-    // ==================== 蓝牙协议常量 ====================
-    /** B0指令前缀 */
-    public static final String B0_PREFIX = "B0";
-
-    /** BF指令前缀 */
-    public static final String BF_PREFIX = "BF";
-
-    /** 指令分隔符 */
-    public static final String COMMAND_SEPARATOR = ",";
-
-    /** 结束符 */
-    public static final String END_MARKER = ";";
 
     // ==================== 车速数据源模式 ====================
     /** 只使用GPS数据源 */

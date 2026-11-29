@@ -6,7 +6,7 @@ import android.os.Bundle;
 import android.util.TypedValue;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import androidx.core.widget.NestedScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
@@ -16,7 +16,13 @@ import android.util.Log;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.color.MaterialColors;
-import rikka.shizuku.Shizuku;
+import android.widget.EditText;
+import android.view.Gravity;
+import android.graphics.Typeface;
+import androidx.appcompat.app.AlertDialog;
+import com.byd.dglab.integration.bydspeed.BydSpeedReader;
+import com.byd.dglab.integration.bydspeed.ReadConfig;
+import java.util.Locale;
 
 /**
  * 权限检查和授予活动
@@ -32,18 +38,13 @@ public class PermissionActivity extends AppCompatActivity {
     private TextView statusTextView;
     private Button requestPermissionsButton;
     private Button returnButton;
-    private ScrollView permissionScrollView;
+    private NestedScrollView permissionScrollView;
 
-    // BYD车机系统所需的权限 - 根据文档，只有这些类需要申请动态权限：
-    // 空调、车身、门锁、仪表、全景影像、设置
-    private static final String[] BYD_PERMISSIONS = {
-            BydManifest.permission.BYDAUTO_BODYWORK_COMMON,
-            BydManifest.permission.BYDAUTO_AC_COMMON,
-            BydManifest.permission.BYDAUTO_INSTRUMENT_COMMON,
-            BydManifest.permission.BYDAUTO_DOOR_LOCK_COMMON,
-            BydManifest.permission.BYDAUTO_SETTING_COMMON,
-            BydManifest.permission.BYDAUTO_PANORAMA_COMMON,
-    };
+    private BydSpeedReader bydReader;
+    private TextView bydReadStatus;
+    private TextView bydReadLog;
+    private Button bydReadButton, bydStopButton;
+    private final StringBuilder readerLog = new StringBuilder();
 
     // 标准Android权限
     private static final String[] STANDARD_PERMISSIONS = {
@@ -60,8 +61,20 @@ public class PermissionActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_permission);
 
-        // 初始化 Shizuku
-        ShizukuPermissionUtils.initialize(this);
+        bydReader = new BydSpeedReader(this, new BydSpeedReader.Listener() {
+            @Override public void onSpeed(double kmh) {
+                bydReadStatus.setText(String.format(Locale.getDefault(), "BYD 实测车速：%.1f km/h", kmh));
+            }
+            @Override public void onStatus(String message) {
+                bydReadStatus.setText(message);
+                appendReaderLog(message);
+            }
+            @Override public void onUnavailable(String message) {
+                bydReadStatus.setText("—  " + message);
+                appendReaderLog(message);
+                bydReadButton.setEnabled(true);
+            }
+        });
 
         initializeUI();
         refreshPermissionStatus();
@@ -99,8 +112,9 @@ public class PermissionActivity extends AppCompatActivity {
             permissionItemsContainer.removeAllViews();
         }
 
-        // 添加BYD权限
-        addPermissionSection(getString(R.string.permission_section_byd), BYD_PERMISSIONS);
+        LinearLayout readerContainer = findViewById(R.id.byd_reader_container);
+        if (readerContainer != null) readerContainer.removeAllViews();
+        addBydReaderCard();
 
         // 添加标准Android权限
         addPermissionSection(getString(R.string.permission_section_standard), STANDARD_PERMISSIONS);
@@ -187,13 +201,12 @@ public class PermissionActivity extends AppCompatActivity {
      * 更新整体权限状态
      */
     private void updateOverallStatus() {
-        boolean allBydGranted = PermissionUtils.allPermissionsGranted(this, BYD_PERMISSIONS);
         boolean allStandardGranted = PermissionUtils.allPermissionsGranted(this, STANDARD_PERMISSIONS);
 
         String status;
         int backgroundColor;
         int textColor;
-        if (allBydGranted && allStandardGranted) {
+        if (allStandardGranted) {
             status = getString(R.string.permission_all_granted);
             backgroundColor = MaterialColors.getColor(statusTextView, com.google.android.material.R.attr.colorPrimaryContainer);
             textColor = MaterialColors.getColor(statusTextView, com.google.android.material.R.attr.colorOnPrimaryContainer);
@@ -210,7 +223,7 @@ public class PermissionActivity extends AppCompatActivity {
         }
 
         if (requestPermissionsButton != null) {
-            if (allBydGranted && allStandardGranted) {
+            if (allStandardGranted) {
                 requestPermissionsButton.setText(R.string.permission_check_complete);
                 requestPermissionsButton.setEnabled(false);
             } else {
@@ -219,32 +232,14 @@ public class PermissionActivity extends AppCompatActivity {
             }
         }
 
-        Log.d(TAG, "BYD权限: " + (allBydGranted ? "已授予" : "未授予") +
-                ", 标准权限: " + (allStandardGranted ? "已授予" : "未授予"));
+        Log.d(TAG, "标准权限: " + (allStandardGranted ? "已授予" : "未授予"));
     }
 
     /**
      * 请求所有权限
      */
     private void requestAllPermissions() {
-        // 优先尝试 Shizuku 授权
-        if (ShizukuPermissionUtils.isShizukuAvailable() && !ShizukuPermissionUtils.isShizukuAuthorized()) {
-            Log.d(TAG, "尝试通过 Shizuku 请求权限");
-            Toast.makeText(this, "正在请求 Shizuku 授权，请在授权弹窗中允许", Toast.LENGTH_LONG).show();
-            Shizuku.addRequestPermissionResultListener(SHIZUKU_LISTENER);
-            Shizuku.requestPermission(0);
-            return;
-        }
-
-        // 首先请求BYD权限
-        String[] notGrantedBydPermissions = PermissionUtils.getNotGrantedPermissions(this, BYD_PERMISSIONS);
-        if (notGrantedBydPermissions.length > 0) {
-            Log.d(TAG, "请求BYD权限: " + notGrantedBydPermissions.length + "个");
-            ActivityCompat.requestPermissions(this, notGrantedBydPermissions, PERMISSION_REQUEST_CODE);
-            return;
-        }
-
-        // 如果BYD权限已授予，请求标准权限
+        // ADB 授权由“连接并测试车速”单独发起；此处只处理标准权限。
         String[] notGrantedStandardPermissions = PermissionUtils.getNotGrantedPermissions(this, STANDARD_PERMISSIONS);
         if (notGrantedStandardPermissions.length > 0) {
             Log.d(TAG, "请求标准权限: " + notGrantedStandardPermissions.length + "个");
@@ -257,26 +252,19 @@ public class PermissionActivity extends AppCompatActivity {
         Log.d(TAG, "所有权限已授予");
     }
 
-    /**
-     * Shizuku 权限请求结果监听器
-     */
-    private final Shizuku.OnRequestPermissionResultListener SHIZUKU_LISTENER = (requestCode, result) -> {
-        if (result == PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Shizuku 授权成功，现在可以通过 ADB 访问特权权限", Toast.LENGTH_LONG).show();
-            Log.d(TAG, "Shizuku 授权成功");
-        } else {
-            Toast.makeText(this, "Shizuku 授权失败，请确保已通过 adb 正确授权", Toast.LENGTH_LONG).show();
-            Log.w(TAG, "Shizuku 授权失败");
-        }
-        refreshPermissionStatus();
-        removeShizukuListener();
-    };
+    @Override
+    protected void onStop() {
+        bydReader.stop();
+        bydReadStatus.setText("已停止；返回主界面后按所选数据源读取");
+        bydReadButton.setEnabled(true);
+        bydStopButton.setEnabled(false);
+        super.onStop();
+    }
 
-    /**
-     * 移除 Shizuku 监听器
-     */
-    private void removeShizukuListener() {
-        Shizuku.removeRequestPermissionResultListener(SHIZUKU_LISTENER);
+    @Override
+    protected void onDestroy() {
+        bydReader.close();
+        super.onDestroy();
     }
 
     /**
@@ -324,13 +312,116 @@ public class PermissionActivity extends AppCompatActivity {
      */
     private String[] getAllPermissions() {
         java.util.List<String> allPermissions = new java.util.ArrayList<>();
-        for (String perm : BYD_PERMISSIONS) {
-            allPermissions.add(perm);
-        }
         for (String perm : STANDARD_PERMISSIONS) {
             allPermissions.add(perm);
         }
         return allPermissions.toArray(new String[0]);
+    }
+
+    private void addBydReaderCard() {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setRadius(dpToPx(20));
+        card.setCardBackgroundColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceBright));
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16));
+        TextView title = new TextView(this);
+        title.setText(R.string.byd_reader_title);
+        title.setTextSize(18);
+        content.addView(title);
+        TextView help = new TextView(this);
+        help.setText(R.string.byd_reader_summary);
+        content.addView(help);
+        bydReadStatus = new TextView(this);
+        bydReadStatus.setText("尚未测试 ADB 车速读取");
+        bydReadStatus.setTextSize(18);
+        bydReadStatus.setPadding(0, dpToPx(12), 0, dpToPx(12));
+        content.addView(bydReadStatus);
+        LinearLayout actions = new LinearLayout(this);
+        bydReadButton = readerButton("连接并测试车速", actions);
+        bydStopButton = readerButton("停止测试", actions);
+        Button settings = readerButton("读取设置", actions);
+        bydStopButton.setEnabled(false);
+        content.addView(actions);
+        bydReadLog = new TextView(this);
+        bydReadLog.setTypeface(Typeface.MONOSPACE);
+        bydReadLog.setTextSize(12);
+        bydReadLog.setTextIsSelectable(true);
+        content.addView(bydReadLog);
+        bydReadButton.setOnClickListener(v -> {
+            bydReader.stop();
+            readerLog.setLength(0);
+            bydReadLog.setText("");
+            bydReadButton.setEnabled(false);
+            bydStopButton.setEnabled(true);
+            bydReader.start();
+        });
+        bydStopButton.setOnClickListener(v -> {
+            bydReader.stop();
+            bydReadStatus.setText("已停止测试");
+            bydReadButton.setEnabled(true);
+            bydStopButton.setEnabled(false);
+        });
+        settings.setOnClickListener(v -> showReaderSettings());
+        card.addView(content);
+        LinearLayout readerContainer = findViewById(R.id.byd_reader_container);
+        (readerContainer != null ? readerContainer : permissionItemsContainer).addView(card, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private Button readerButton(String text, LinearLayout row) {
+        com.google.android.material.button.MaterialButton button =
+                new com.google.android.material.button.MaterialButton(this);
+        button.setText(text);
+        row.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        return button;
+    }
+
+    private void appendReaderLog(String message) {
+        readerLog.append(message).append('\n');
+        if (readerLog.length() > 8000) readerLog.delete(0, readerLog.length() - 6000);
+        bydReadLog.setText(readerLog.toString());
+    }
+
+    private void showReaderSettings() {
+        bydReader.stop();
+        bydReadStatus.setText("已停止，保存后请重新测试");
+        bydReadButton.setEnabled(true);
+        bydStopButton.setEnabled(false);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dpToPx(20), dpToPx(12), dpToPx(20), dpToPx(12));
+        scroll.addView(form);
+        EditText port = new EditText(this);
+        port.setHint("车机本机 ADB 端口（默认 5555）");
+        port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        port.setText(String.valueOf(BydSpeedReader.port(this)));
+        form.addView(port);
+        EditText config = new EditText(this);
+        config.setTypeface(Typeface.MONOSPACE);
+        config.setTextSize(13);
+        config.setGravity(Gravity.TOP);
+        config.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        config.setMinLines(10);
+        config.setText(BydSpeedReader.config(this));
+        form.addView(config);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("BYD 车速读取设置")
+                .setView(scroll).setPositiveButton("保存", null).setNegativeButton("取消", null)
+                .setNeutralButton("SDK 自动探测", null).create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> config.setText(ReadConfig.defaults()));
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                try {
+                    BydSpeedReader.saveConfig(this, Integer.parseInt(port.getText().toString()), config.getText().toString());
+                    dialog.dismiss();
+                    bydReadStatus.setText("设置已保存；可测试读取，或返回主界面选择 BYD 数据源");
+                } catch (Exception e) { config.setError(e.getMessage()); }
+            });
+        });
+        dialog.show();
     }
 
     private int dpToPx(int dp) {
